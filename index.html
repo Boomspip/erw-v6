@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<title>V6 กรอกข้อมูล</title>
+<link rel="icon" href="https://cdn-icons-png.flaticon.com/512/6335/6335609.png">
+<style>
+  body { margin: 0; font-family: 'Noto Sans Thai', system-ui, sans-serif; background: #fff; color: #1a1828; }
+  #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; font-size: 20px; }
+  #boot .spin { width: 48px; height: 48px; border: 5px solid #eee; border-top-color: #d4006b; border-radius: 50%; animation: s 0.9s linear infinite; }
+  #boot button { font: inherit; padding: 12px 28px; border: 0; border-radius: 10px; background: #d4006b; color: #fff; }
+  @keyframes s { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div id="boot"><div class="spin"></div><div id="bootText">กำลังโหลด...</div></div>
+<script>
+/*
+  ERW V6 front door.
+
+  Google's Apps Script web-app iframe stopped allowing the camera (about
+  2026-12-12), so QR scanning broke on the /exec link. This page loads the
+  very same app from the Apps Script project (doGet ?shell=1) and shows it as
+  a normal top-level page, where the camera is allowed.
+
+  google.script.run only exists inside Google's iframe, so the stand-in below
+  sends each call to the project's doPost({ rpc, args }) instead. All code,
+  data and sheets stay in Apps Script (repo Boomspip/APPSCRIPT-V6-script).
+*/
+(function () {
+  var EXEC = 'https://script.google.com/macros/s/AKfycbzqG95wPTnwao2H-Rgj5R9g58hS1TVUi2gXCGrDcMK5eScGGriIjpwYiPL_V1WsszNT8A/exec';
+
+  // Runs inside the app document: google.script.run over fetch -> doPost.
+  function installRunShim(exec) {
+    window.__ERW_HOSTED__ = true;
+
+    function call(name, args) {
+      return fetch(exec, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ rpc: name, args: args })
+      }).then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      }).then(function (data) {
+        if (!data || !data.ok) throw new Error((data && data.error) || 'Server error');
+        return data.result;
+      });
+    }
+
+    function runner(handlers) {
+      return new Proxy({}, {
+        get: function (target, name) {
+          if (typeof name !== 'string' || name === 'then') return undefined;
+          if (name === 'withSuccessHandler') return function (fn) { return runner(Object.assign({}, handlers, { ok: fn })); };
+          if (name === 'withFailureHandler') return function (fn) { return runner(Object.assign({}, handlers, { fail: fn })); };
+          if (name === 'withUserObject') return function (obj) { return runner(Object.assign({}, handlers, { user: obj })); };
+          return function () {
+            var args = Array.prototype.slice.call(arguments);
+            call(name, args).then(
+              function (value) { if (handlers.ok) handlers.ok(value, handlers.user); },
+              function (err) {
+                if (handlers.fail) handlers.fail(err, handlers.user);
+                else console.error('google.script.run.' + name + ' failed:', err);
+              }
+            );
+          };
+        }
+      });
+    }
+
+    window.google = window.google || {};
+    window.google.script = { get run() { return runner({}); } };
+  }
+
+  function showError() {
+    document.getElementById('bootText').innerHTML =
+      'โหลดไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ต<br><br><button type="button" onclick="location.reload()">ลองใหม่</button>';
+    var spin = document.querySelector('#boot .spin');
+    if (spin) spin.remove();
+  }
+
+  var query = new URLSearchParams(location.search);
+  var shellUrl = EXEC + '?shell=1';
+  var machine = query.get('m') || query.get('machine');
+  if (machine) shellUrl += '&m=' + encodeURIComponent(machine);
+
+  fetch(shellUrl).then(function (res) {
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.text();
+  }).then(function (html) {
+    if (html.indexOf('id="body-element"') < 0) throw new Error('Unexpected page');
+    // Google's /exec outer page has no viewport tag, so phones and tablets lay
+    // the app out ~980px wide and the app enlarges its fonts to match. Drop the
+    // app's own viewport tag so it looks exactly as it does on /exec.
+    html = html.replace(/<meta name="viewport"[^>]*>/i, '');
+    var head = '<script>(' + installRunShim.toString() + ')(' + JSON.stringify(EXEC) + ');<\/script>' +
+      '<title>V6 กรอกข้อมูล</title><link rel="icon" href="https://cdn-icons-png.flaticon.com/512/6335/6335609.png">';
+    html = html.replace(/<head>/i, '<head>' + head);
+    document.open();
+    document.write(html);
+    document.close();
+  }).catch(function (err) {
+    console.error('V6 load failed:', err);
+    showError();
+  });
+})();
+</script>
+</body>
+</html>
