@@ -26,15 +26,62 @@
   google.script.run only exists inside Google's iframe, so the stand-in below
   sends each call to the project's doPost({ rpc, args }) instead. All code,
   data and sheets stay in Apps Script (repo Boomspip/APPSCRIPT-V6-script).
+
+  Speed:
+  - The app page is kept on the device (localStorage) and shown at once on the
+    next open; a fresh copy is fetched in the background for the open after
+    that (the app already takes new builds "on the next page open").
+  - The two start-up calls are sent right away instead of after the page.
 */
 (function () {
   var EXEC = 'https://script.google.com/macros/s/AKfycbzqG95wPTnwao2H-Rgj5R9g58hS1TVUi2gXCGrDcMK5eScGGriIjpwYiPL_V1WsszNT8A/exec';
+  var CACHE_KEY = 'erw.v6.shell.v1';
+  // Start-up calls fetchData() makes with these exact arguments.
+  var PREFETCH = [['getAppCriticalData', []], ['getSheetDataJOBORDER', []]];
+
+  function rpc(name, args) {
+    return fetch(EXEC, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ rpc: name, args: args })
+    }).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }).then(function (data) {
+      if (!data || !data.ok) throw new Error((data && data.error) || 'Server error');
+      return data.result;
+    });
+  }
+
+  function fetchShell() {
+    return fetch(EXEC + '?shell=1').then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    }).then(function (html) {
+      if (html.indexOf('id="body-element"') < 0) throw new Error('Unexpected page');
+      return html;
+    });
+  }
+
+  function readCache() {
+    try {
+      var html = localStorage.getItem(CACHE_KEY);
+      return html && html.indexOf('id="body-element"') >= 0 ? html : null;
+    } catch (e) { return null; }
+  }
+
+  function writeCache(html) {
+    try { localStorage.setItem(CACHE_KEY, html); }
+    catch (e) { console.warn('V6 page cache not saved:', e); }
+  }
 
   // Runs inside the app document: google.script.run over fetch -> doPost.
-  function installRunShim(exec) {
+  // Self-contained (gets everything as arguments); uses a start-up call the
+  // loader already sent when name + arguments match.
+  function installRunShim(exec, cacheKey, fromCache) {
     window.__ERW_HOSTED__ = true;
 
-    function call(name, args) {
+    function rpc(name, args) {
       return fetch(exec, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -46,6 +93,16 @@
         if (!data || !data.ok) throw new Error((data && data.error) || 'Server error');
         return data.result;
       });
+    }
+
+    function call(name, args) {
+      var key = name + JSON.stringify(args);
+      var early = window.__erwPrefetch && window.__erwPrefetch[key];
+      if (early) {
+        delete window.__erwPrefetch[key];
+        return early;
+      }
+      return rpc(name, args);
     }
 
     function runner(handlers) {
@@ -71,6 +128,42 @@
 
     window.google = window.google || {};
     window.google.script = { get run() { return runner({}); } };
+
+    // Shown from the saved copy: fetch the current page for the next open,
+    // after start-up so it does not compete with the data calls.
+    if (fromCache) {
+      setTimeout(function () {
+        fetch(exec + '?shell=1').then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.text();
+        }).then(function (html) {
+          if (html.indexOf('id="body-element"') < 0) throw new Error('Unexpected page');
+          localStorage.setItem(cacheKey, html);
+        }).catch(function (err) { console.warn('V6 page refresh failed:', err); });
+      }, 10000);
+    }
+  }
+
+  function escapeAttr(value) {
+    return String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function render(html, fromCache) {
+    // Machine-QR link (?m=). The shell is fetched without it, so add it here.
+    var query = new URLSearchParams(location.search);
+    var machine = query.get('m') || query.get('machine') || '';
+    if (machine) html = html.replace('data-initial-machine=""', 'data-initial-machine="' + escapeAttr(machine) + '"');
+    // Google's /exec outer page has no viewport tag, so phones and tablets lay
+    // the app out ~980px wide and the app enlarges its fonts to match. Drop the
+    // app's own viewport tag so it looks exactly as it does on /exec.
+    html = html.replace(/<meta name="viewport"[^>]*>/i, '');
+    var head = '<script>(' + installRunShim.toString() + ')(' +
+      JSON.stringify(EXEC) + ',' + JSON.stringify(CACHE_KEY) + ',' + (fromCache ? 'true' : 'false') + ');<\/script>' +
+      '<title>V6 กรอกข้อมูล</title><link rel="icon" href="https://cdn-icons-png.flaticon.com/512/6335/6335609.png">';
+    html = html.replace(/<head>/i, '<head>' + head);
+    document.open();
+    document.write(html);
+    document.close();
   }
 
   function showError() {
@@ -80,26 +173,25 @@
     if (spin) spin.remove();
   }
 
-  var query = new URLSearchParams(location.search);
-  var shellUrl = EXEC + '?shell=1';
-  var machine = query.get('m') || query.get('machine');
-  if (machine) shellUrl += '&m=' + encodeURIComponent(machine);
+  window.__erwPrefetch = {};
+  PREFETCH.forEach(function (p) {
+    var promise = rpc(p[0], p[1]);
+    promise.catch(function () { /* the app's own failure handler reports it */ });
+    window.__erwPrefetch[p[0] + JSON.stringify(p[1])] = promise;
+  });
 
-  fetch(shellUrl).then(function (res) {
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return res.text();
-  }).then(function (html) {
-    if (html.indexOf('id="body-element"') < 0) throw new Error('Unexpected page');
-    // Google's /exec outer page has no viewport tag, so phones and tablets lay
-    // the app out ~980px wide and the app enlarges its fonts to match. Drop the
-    // app's own viewport tag so it looks exactly as it does on /exec.
-    html = html.replace(/<meta name="viewport"[^>]*>/i, '');
-    var head = '<script>(' + installRunShim.toString() + ')(' + JSON.stringify(EXEC) + ');<\/script>' +
-      '<title>V6 กรอกข้อมูล</title><link rel="icon" href="https://cdn-icons-png.flaticon.com/512/6335/6335609.png">';
-    html = html.replace(/<head>/i, '<head>' + head);
-    document.open();
-    document.write(html);
-    document.close();
+  var cached = readCache();
+  if (cached) {
+    // document.open() misbehaves while this page is still parsing or loading
+    // (tested: no <body> when called from DOMContentLoaded), so swap in the
+    // saved copy once this page has fully loaded.
+    window.addEventListener('load', function () { setTimeout(function () { render(cached, true); }, 0); });
+    return;
+  }
+
+  fetchShell().then(function (html) {
+    writeCache(html);
+    render(html, false);
   }).catch(function (err) {
     console.error('V6 load failed:', err);
     showError();
