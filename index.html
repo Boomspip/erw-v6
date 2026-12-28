@@ -36,7 +36,7 @@
 */
 (function () {
   var EXEC = 'https://script.google.com/macros/s/AKfycbzqG95wPTnwao2H-Rgj5R9g58hS1TVUi2gXCGrDcMK5eScGGriIjpwYiPL_V1WsszNT8A/exec';
-  var CACHE_KEY = 'erw.v6.shell.v3';
+  var CACHE_KEY = 'erw.v6.shell.v4';
   // Start-up calls fetchData() makes with these exact arguments.
   var PREFETCH = [['getAppCriticalData', []], ['getSheetDataJOBORDER', []]];
 
@@ -74,6 +74,7 @@
   function writeCache(html) {
     try {
       localStorage.setItem(CACHE_KEY, html);
+      localStorage.removeItem('erw.v6.shell.v3');
       localStorage.removeItem('erw.v6.shell.v2');
       localStorage.removeItem('erw.v6.shell.v1');
     }
