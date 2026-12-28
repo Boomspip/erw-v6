@@ -10,4 +10,7 @@ camera on the `/exec` link.
 All code, data and sheets stay in Apps Script. Server calls
 (`google.script.run`) go to the same deployment's `doPost({ rpc, args })`.
 The loader preserves the device-width viewport from the shell. It caches only
-the shell HTML under `erw.v6.shell.v2`. Drafts and preferences use separate keys.
+the shell HTML under `erw.v6.shell.v3`. Drafts and preferences use separate keys.
+
+Desktop layout rules are in APPSCRIPT-V6-script/Desktop.html. They apply at
+1024 CSS pixels and above. Narrow windows use the existing mobile layout.
