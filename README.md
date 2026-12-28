@@ -9,4 +9,5 @@ camera on the `/exec` link.
 
 All code, data and sheets stay in Apps Script. Server calls
 (`google.script.run`) go to the same deployment's `doPost({ rpc, args })`.
-Only this one file lives here; it holds no data.
+The loader preserves the device-width viewport from the shell. It caches only
+the shell HTML under `erw.v6.shell.v2`. Drafts and preferences use separate keys.

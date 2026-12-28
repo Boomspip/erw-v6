@@ -2,6 +2,7 @@
 <html lang="th">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>V6 กรอกข้อมูล</title>
 <link rel="icon" href="https://cdn-icons-png.flaticon.com/512/6335/6335609.png">
 <style>
@@ -35,7 +36,7 @@
 */
 (function () {
   var EXEC = 'https://script.google.com/macros/s/AKfycbzqG95wPTnwao2H-Rgj5R9g58hS1TVUi2gXCGrDcMK5eScGGriIjpwYiPL_V1WsszNT8A/exec';
-  var CACHE_KEY = 'erw.v6.shell.v1';
+  var CACHE_KEY = 'erw.v6.shell.v2';
   // Start-up calls fetchData() makes with these exact arguments.
   var PREFETCH = [['getAppCriticalData', []], ['getSheetDataJOBORDER', []]];
 
@@ -71,7 +72,10 @@
   }
 
   function writeCache(html) {
-    try { localStorage.setItem(CACHE_KEY, html); }
+    try {
+      localStorage.setItem(CACHE_KEY, html);
+      localStorage.removeItem('erw.v6.shell.v1');
+    }
     catch (e) { console.warn('V6 page cache not saved:', e); }
   }
 
@@ -153,10 +157,7 @@
     var query = new URLSearchParams(location.search);
     var machine = query.get('m') || query.get('machine') || '';
     if (machine) html = html.replace('data-initial-machine=""', 'data-initial-machine="' + escapeAttr(machine) + '"');
-    // Google's /exec outer page has no viewport tag, so phones and tablets lay
-    // the app out ~980px wide and the app enlarges its fonts to match. Drop the
-    // app's own viewport tag so it looks exactly as it does on /exec.
-    html = html.replace(/<meta name="viewport"[^>]*>/i, '');
+    // Preserve the shell's device-width viewport for phones and tablets.
     var head = '<script>(' + installRunShim.toString() + ')(' +
       JSON.stringify(EXEC) + ',' + JSON.stringify(CACHE_KEY) + ',' + (fromCache ? 'true' : 'false') + ');<\/script>' +
       '<title>V6 กรอกข้อมูล</title><link rel="icon" href="https://cdn-icons-png.flaticon.com/512/6335/6335609.png">';
